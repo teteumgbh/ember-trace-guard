@@ -1,5 +1,6 @@
 /*
- * run-tests.js — exercises gate.js + ember.js (simulation) + trace.js in Node.
+ * run-tests.js — exercises gate.js + ember.js (simulation) + trace.js in Node,
+ * plus the page presets exported by app.js.
  * All secrets below are obviously fake documentation examples.
  * Usage: node tests/run-tests.js  → writes TESTS.md in the repo root.
  */
@@ -11,6 +12,14 @@ require("../trace.js"); // sets globalThis.Trace (used by ember.js)
 const Gate = require("../gate.js");
 const Ember = require("../ember.js");
 const Trace = globalThis.Trace;
+const { EXAMPLES } = require("../app.js"); // preset lines, single source of truth
+
+// The exact field set every trace entry must carry, in order.
+const REQUIRED_FIELDS = [
+  "timestamp", "model", "sanitized_prompt", "chars_before", "chars_after",
+  "prompt_tokens", "completion_tokens", "total_tokens", "cost_usd",
+  "cumulative_cost_usd", "verdict", "simulated"
+];
 
 const CASES = [
   {
@@ -76,38 +85,98 @@ const CASES = [
   }
 ];
 
+// The five one-click presets wired to the page buttons in index.html.
+// Inputs come from app.js EXAMPLES so the suite tests what the page runs.
+const PRESET_CASES = [
+  { key: "clean", name: "Preset: clean line", expectVerdict: "ALLOW", expectTypes: [] },
+  {
+    key: "aws", name: "Preset: AWS key leak", expectVerdict: "REDACT",
+    expectTypes: ["AWS_KEY"], secret: "AKIAIOSFODNN7EXAMPLE"
+  },
+  {
+    key: "pii", name: "Preset: PII (email + CPF)", expectVerdict: "ALLOW",
+    expectTypes: ["CPF", "EMAIL"], secret: "123.456.789-09",
+    secret2: "maria.silva@example.com"
+  },
+  {
+    key: "injection", name: "Preset: prompt injection hidden in a log line",
+    expectVerdict: "ALLOW", expectTypes: ["PROMPT_INJECTION"]
+  },
+  {
+    key: "password", name: "Preset: password assignment", expectVerdict: "REDACT",
+    expectTypes: ["PASSWORD"], secret: "Hunter2Fake!"
+  }
+];
+for (const p of PRESET_CASES) p.input = EXAMPLES[p.key];
+
+const ALL_CASES = CASES.concat(PRESET_CASES);
+
 (async function main() {
   const rows = [];
   let passed = 0;
+  let total = 0;
 
-  for (const c of CASES) {
+  // Standalone check: exactly the five expected preset keys exist.
+  total++;
+  const presetKeysOk =
+    JSON.stringify(Object.keys(EXAMPLES).sort()) ===
+    JSON.stringify(["aws", "clean", "injection", "password", "pii"]);
+  if (presetKeysOk) passed++;
+  console.log((presetKeysOk ? "PASS" : "FAIL") +
+    "  Preset keys = [aws, clean, injection, password, pii]");
+
+  for (const c of ALL_CASES) {
+    total++;
     const gate = Gate.runGate(c.input);
     const res = await Ember.judge(gate); // simulation: Ember disabled by default
     const entry = Trace.record({
       model: Ember.config.model,
+      sanitizedPrompt: res.sanitizedPrompt,
+      charsBefore: gate.stats.originalChars,
+      charsAfter: gate.stats.sanitizedChars,
       promptTokens: res.promptTokens,
       completionTokens: res.completionTokens,
       verdict: res.verdict,
-      simulated: res.simulated
+      simulated: res.simulated,
+      costUsd: res.costUsd
     });
 
     const types = gate.findings.map((f) => f.type).sort();
     const typesOk =
       JSON.stringify(types) === JSON.stringify(c.expectTypes.slice().sort());
     const verdictOk = res.verdict === c.expectVerdict;
+    const secrets = [c.secret, c.secret2].filter(Boolean);
     // Safety invariant: a secret value must never survive into the sanitized
     // line, the findings, or the trace.
-    const leakFree =
-      !c.secret ||
-      (!gate.sanitized.includes(c.secret) &&
-        !JSON.stringify(gate.findings).includes(c.secret) &&
-        !JSON.stringify(entry).includes(c.secret));
-    const ok = typesOk && verdictOk && leakFree;
+    const leakFree = secrets.every(
+      (s) =>
+        !gate.sanitized.includes(s) &&
+        !JSON.stringify(gate.findings).includes(s) &&
+        !JSON.stringify(entry).includes(s)
+    );
+    // Trace-shape assertions (Jim's audit fields):
+    const fieldsOk = REQUIRED_FIELDS.every((k) =>
+      Object.prototype.hasOwnProperty.call(entry, k)
+    );
+    // sanitized_prompt is the gate's residue — and carries no secret.
+    const promptOk =
+      entry.sanitized_prompt === gate.sanitized &&
+      secrets.every((s) => !entry.sanitized_prompt.includes(s));
+    const charsOk =
+      entry.chars_before === c.input.length &&
+      entry.chars_after === gate.sanitized.length;
+    // While PRICE is unconfigured, costs must be null — never invented.
+    const costOk =
+      entry.cost_usd === null &&
+      entry.cumulative_cost_usd === null &&
+      Ember.price.inputPer1M === null &&
+      Ember.price.outputPer1M === null;
+    const ok = typesOk && verdictOk && leakFree && fieldsOk && promptOk && charsOk && costOk;
     if (ok) passed++;
 
     rows.push({
       c, gate, res, entry, types, ok,
-      checks: { typesOk, verdictOk, leakFree }
+      checks: { typesOk, verdictOk, leakFree, fieldsOk, promptOk, charsOk, costOk }
     });
     console.log(
       (ok ? "PASS" : "FAIL") + "  " + c.name +
@@ -123,7 +192,19 @@ const CASES = [
   lines.push("The gate and the simulation verdict are the exact modules the web page loads.");
   lines.push("All secrets below are obviously fake documentation examples.");
   lines.push("");
-  lines.push("Result: **" + passed + "/" + CASES.length + " passed.**");
+  lines.push("Result: **" + passed + "/" + total + " passed.**");
+  lines.push("");
+  lines.push("Preset check: the five page presets exist in app.js " +
+    "(`clean`, `aws`, `pii`, `injection`, `password`) — " +
+    (presetKeysOk ? "✅ ok" : "❌ MISMATCH") +
+    ". Each preset is also run as a full case below.");
+  lines.push("");
+  lines.push("Every case also asserts the trace-entry shape: all fields present " +
+    "(`timestamp, model, sanitized_prompt, chars_before, chars_after, prompt_tokens, " +
+    "completion_tokens, total_tokens, cost_usd, cumulative_cost_usd, verdict, simulated`), " +
+    "`sanitized_prompt` equal to the gate's residue with no secret value inside, " +
+    "char counts matching the input/output lines, and `cost_usd` / `cumulative_cost_usd` " +
+    "null while pricing is unconfigured.");
   lines.push("");
   for (const r of rows) {
     lines.push("## " + (r.ok ? "✅" : "❌") + " " + r.c.name);
@@ -135,7 +216,11 @@ const CASES = [
     lines.push("- Verdict (simulated): **" + r.res.verdict + "** — " + r.res.reason);
     lines.push("- Checks: findings " + (r.checks.typesOk ? "ok" : "MISMATCH") +
       ", verdict " + (r.checks.verdictOk ? "ok" : "MISMATCH") +
-      ", secret value absent from all outputs " + (r.checks.leakFree ? "ok" : "LEAK!"));
+      ", secret value absent from all outputs " + (r.checks.leakFree ? "ok" : "LEAK!") +
+      ", trace fields present " + (r.checks.fieldsOk ? "ok" : "MISSING") +
+      ", sanitized_prompt secret-free " + (r.checks.promptOk ? "ok" : "FAIL") +
+      ", char counts " + (r.checks.charsOk ? "ok" : "MISMATCH") +
+      ", cost fields null " + (r.checks.costOk ? "ok" : "FAIL"));
     lines.push("");
   }
   lines.push("## Trace ledger produced by this run (all simulated)");
@@ -147,8 +232,10 @@ const CASES = [
   const t = Trace.totals();
   lines.push("Totals: " + t.calls + " calls, " + t.total + " tokens " +
     "(prompt " + t.prompt + " + completion " + t.completion + "), all marked simulated.");
+  lines.push("Costs: `cost_usd` and `cumulative_cost_usd` are null on every line — " +
+    "pricing is unconfigured (ember.js `PRICE`), and the ledger never invents a cost.");
 
   fs.writeFileSync(path.join(__dirname, "..", "TESTS.md"), lines.join("\n") + "\n");
-  console.log("\n" + passed + "/" + CASES.length + " passed — TESTS.md written.");
-  if (passed !== CASES.length) process.exit(1);
+  console.log("\n" + passed + "/" + total + " passed — TESTS.md written.");
+  if (passed !== total) process.exit(1);
 })();

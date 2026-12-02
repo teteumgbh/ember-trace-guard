@@ -25,6 +25,24 @@
     maxCompletionTokens: 24 // verdict + short reason, by design
   };
 
+  // Per-token pricing for the trace ledger's cost fields, in US$ per
+  // 1M tokens. Both values are null on purpose: until they are filled,
+  // cost_usd / cumulative_cost_usd stay null in every trace entry — the
+  // ledger never invents a price or a cost.
+  var PRICE = {
+    inputPer1M: null, // fill from official Meta Model API pricing before real runs
+    outputPer1M: null // fill from official Meta Model API pricing before real runs
+  };
+
+  // US$ cost of one call, or null while pricing is unconfigured.
+  function computeCost(promptTokens, completionTokens) {
+    if (PRICE.inputPer1M === null || PRICE.outputPer1M === null) return null;
+    var cost =
+      (promptTokens / 1e6) * PRICE.inputPer1M +
+      (completionTokens / 1e6) * PRICE.outputPer1M;
+    return Math.round(cost * 1e8) / 1e8;
+  }
+
   // The prompt asks for a machine-checkable verdict in very few tokens:
   // first word ALLOW or REDACT, then a short reason.
   function buildPrompt(sanitizedLine) {
@@ -88,34 +106,47 @@
           reason: reason,
           promptTokens: usage.prompt_tokens,
           completionTokens: usage.completion_tokens,
+          costUsd: computeCost(usage.prompt_tokens | 0, usage.completion_tokens | 0),
           simulated: false,
-          prompt: prompt
+          prompt: prompt,
+          sanitizedPrompt: sanitizedLine
         };
       });
   }
 
   // --- unified judge ---------------------------------------------------------
   // Returns a Promise of { verdict, reason, promptTokens, completionTokens,
-  // simulated, prompt }. Exactly one trace entry should be recorded per call
-  // (app.js does that via Trace.record).
+  // costUsd, simulated, prompt, sanitizedPrompt }. costUsd is null while
+  // PRICE is unconfigured. Exactly one trace entry should be recorded per
+  // call (app.js does that via Trace.record).
   function judge(gateResult) {
     if (!EMBER_CONFIG.enabled) {
       var sim = simulateVerdict(gateResult);
       var prompt = buildPrompt(gateResult.sanitized);
       var completionText = sim.verdict + " " + sim.reason;
+      var promptTokens = root.Trace.estimateTokens(prompt);
+      var completionTokens = root.Trace.estimateTokens(completionText);
       return Promise.resolve({
         verdict: sim.verdict,
         reason: sim.reason,
-        promptTokens: root.Trace.estimateTokens(prompt),
-        completionTokens: root.Trace.estimateTokens(completionText),
+        promptTokens: promptTokens,
+        completionTokens: completionTokens,
+        costUsd: computeCost(promptTokens, completionTokens),
         simulated: true,
-        prompt: prompt
+        prompt: prompt,
+        sanitizedPrompt: gateResult.sanitized
       });
     }
     return callEmber(gateResult.sanitized);
   }
 
-  var api = { config: EMBER_CONFIG, buildPrompt: buildPrompt, judge: judge };
+  var api = {
+    config: EMBER_CONFIG,
+    price: PRICE,
+    computeCost: computeCost,
+    buildPrompt: buildPrompt,
+    judge: judge
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.Ember = api;
 })(typeof window !== "undefined" ? window : globalThis);

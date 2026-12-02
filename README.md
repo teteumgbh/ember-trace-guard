@@ -22,10 +22,11 @@ and the model only ever sees what is already safe.**
    Detectors cover: AWS access keys (`AKIA…`/`ASIA…`), private-key headers,
    Bearer tokens, credential assignments (`api_key=`, `password:`, `token=`,
    `secret=`…), payment card numbers (Luhn-checked, so random IDs and
-   timestamps are not false-flagged), email addresses, and prompt-injection
-   phrases (`ignore all previous instructions`…), which are neutralized
-   rather than merely flagged. Each hit is replaced in place with a typed
-   placeholder (`[REDACTED:AWS_KEY]`), keeping the line readable.
+   timestamps are not false-flagged), Brazilian CPF numbers in the canonical
+   `000.000.000-00` format, email addresses, and prompt-injection phrases
+   (`ignore all previous instructions`…), which are neutralized rather than
+   merely flagged. Each hit is replaced in place with a typed placeholder
+   (`[REDACTED:AWS_KEY]`), keeping the line readable.
 2. **Findings without values** — the gate reports finding *types and counts*
    only. A secret's value is never copied into findings, the trace, or any
    log output. The test suite asserts this invariant on every case.
@@ -33,15 +34,26 @@ and the model only ever sees what is already safe.**
    line) is sent with a prompt that demands a one-word verdict plus a reason
    of at most 12 words, capped at 24 completion tokens. Cheap by design.
 4. **Trace ledger (`trace.js`)** — each call appends one JSONL entry:
-   `{timestamp, model, prompt_tokens, completion_tokens, total_tokens,
-   verdict, simulated}`. The page shows the running ledger and exports it as
-   `trace.jsonl`.
+   `{timestamp, model, sanitized_prompt, chars_before, chars_after,
+   prompt_tokens, completion_tokens, total_tokens, cost_usd,
+   cumulative_cost_usd, verdict, simulated}`. The page shows the running
+   ledger and exports it as `trace.jsonl`.
+   - `sanitized_prompt` is the exact minimal text handed to the Ember
+     layer — the gate's residue, never the raw line — so the ledger itself
+     proves what left the machine.
+   - `chars_before` / `chars_after` record the line length before and
+     after the gate: the size reduction is auditable per call.
+   - `cost_usd` / `cumulative_cost_usd` are computed from the `PRICE`
+     config in `ember.js` once real per-token pricing is filled in. Until
+     then they stay `null` — the ledger never invents a price or a cost.
 
 ## Running the demo
 
-Open `index.html` in a browser — no build step, no server needed. Three
-example buttons are built in: a clean line, a line leaking an AWS key, and a
-line carrying a prompt-injection attempt plus an email address.
+Open `index.html` in a browser — no build step, no server needed. Five
+one-click preset buttons are built in: a clean line, a line leaking an AWS
+key, a PII line with an email address and a CPF number, a prompt-injection
+attempt hidden inside a log line, and a password assignment line. All
+preset values are obviously fake.
 
 **The Ember call ships disabled.** With no key configured, the page runs a
 clearly labeled **simulation**: a local stand-in verdict (REDACT when the
@@ -54,7 +66,10 @@ marked `"simulated": true` and are never presented as real API usage.
 1. Open `ember.js` and set `EMBER_CONFIG.enabled = true`.
 2. Set `EMBER_CONFIG.apiKey` at runtime (local use only — **never commit a
    key**), and confirm `EMBER_CONFIG.endpoint` matches the Meta Model API.
-3. From that point, `Ember.judge()` sends the sanitized residue, parses the
+3. Fill in `PRICE.inputPer1M` / `PRICE.outputPer1M` in `ember.js` from the
+   official Meta Model API pricing, so the ledger's `cost_usd` fields become
+   real numbers instead of `null`.
+4. From that point, `Ember.judge()` sends the sanitized residue, parses the
    verdict, and records the **real** `usage` token counts returned by the
    API into the same trace ledger (`"simulated": false`).
 
@@ -66,7 +81,17 @@ marked `"simulated": true` and are never presented as real API usage.
   measured estimates from the test run), so even thousands of demo calls
   stay in the cents range, far under the $10 cap.
 - The trace ledger is the audit trail: anyone can sum `total_tokens` across
-  `trace.jsonl` and verify the spend claim themselves.
+  `trace.jsonl` and verify the spend claim themselves. Once pricing is
+  configured, the last line's `cumulative_cost_usd` states the project's
+  total spend directly.
+
+## Final submission rule for the trace
+
+The submitted `trace.jsonl` must contain **no `"simulated": true` lines** —
+only real Ember calls count as usage proof. In development the page exports
+everything (simulated and real alike); before submitting, filter the
+exported file and remove every simulated line. Development behavior is
+unchanged: simulation stays available locally, it just never ships.
 
 ## Tests
 
@@ -77,8 +102,12 @@ node tests/run-tests.js
 Runs the exact gate/verdict modules the page loads against nine cases
 (clean, AWS key, injection + email, password, API key, Bearer token, card
 number, private-key header, and a Luhn-invalid digit string that must NOT
-be flagged), checks the leak-free invariant, and regenerates `TESTS.md`
-with inputs, sanitized outputs, findings, verdicts, and the trace produced.
+be flagged), plus the five page presets as full cases (clean, AWS key,
+email + CPF, hidden prompt injection, password). Every case checks the
+leak-free invariant, the full trace-field set, a secret-free
+`sanitized_prompt`, matching char counts, and `null` cost fields while
+pricing is unconfigured. The suite regenerates `TESTS.md` with inputs,
+sanitized outputs, findings, verdicts, and the trace produced.
 
 ## Layout
 

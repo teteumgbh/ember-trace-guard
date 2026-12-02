@@ -51,7 +51,9 @@
     <button class="primary" id="runBtn">Passar pelo portão</button>
     <button data-example="clean">Exemplo: linha limpa</button>
     <button data-example="aws">Exemplo: vazando chave AWS</button>
-    <button data-example="injection">Exemplo: injeção + e-mail</button>
+    <button data-example="pii">Exemplo: e-mail + CPF</button>
+    <button data-example="injection">Exemplo: injeção escondida no log</button>
+    <button data-example="password">Exemplo: senha no log</button>
   </div>
 
   <div class="banner" id="banner"></div>
@@ -75,7 +77,7 @@
   <div class="card">
     <h2>Registro de rastreio (trace) — prova de custo por chamada</h2>
     <table>
-      <thead><tr><th>Hora</th><th>Modelo</th><th>Prompt</th><th>Resposta</th><th>Total</th><th>Veredito</th><th>Simulado?</th></tr></thead>
+      <thead><tr><th>Hora</th><th>Modelo</th><th>Prompt higienizado</th><th>Caracteres</th><th>Prompt</th><th>Resposta</th><th>Total</th><th>Custo</th><th>Custo acum.</th><th>Veredito</th><th>Simulado?</th></tr></thead>
       <tbody id="traceBody"></tbody>
     </table>
     <p class="muted" id="traceTotals"></p>
@@ -83,6 +85,10 @@
       <button id="exportBtn">Exportar trace.jsonl</button>
       <button id="clearBtn">Limpar trace</button>
     </div>
+    <p class="muted">Nota de exportação: em desenvolvimento, a exportação inclui
+    todas as linhas, simuladas ou não. Para a submissão final, filtre o arquivo
+    e remova toda linha com <code>"simulated": true</code> — o
+    <code>trace.jsonl</code> submetido só pode conter chamadas reais.</p>
   </div>
 
   <p class="muted">Sem nenhuma chamada de rede nesta página enquanto o Ember estiver

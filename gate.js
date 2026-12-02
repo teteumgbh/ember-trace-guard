@@ -97,6 +97,21 @@
       }
     },
     {
+      // Brazilian CPF in its canonical formatted shape: 000.000.000-00.
+      // Format-only match (dots + dash required) keeps false positives
+      // near zero — random digit strings do not look like this.
+      type: "CPF",
+      severity: "medium",
+      label: "um CPF",
+      find: function (line) {
+        var spans = [];
+        var re = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
+        var m;
+        while ((m = re.exec(line)) !== null) spans.push([m.index, m.index + m[0].length]);
+        return spans;
+      }
+    },
+    {
       type: "CREDIT_CARD",
       severity: "high",
       label: "um número de cartão",
@@ -158,6 +173,7 @@
     PASSWORD: "high",
     CREDIT_CARD: "high",
     PROMPT_INJECTION: "medium",
+    CPF: "medium",
     EMAIL: "low"
   };
 
@@ -171,6 +187,7 @@
     PASSWORD: "uma senha",
     CREDIT_CARD: "um número de cartão",
     PROMPT_INJECTION: "uma tentativa de injeção de instrução",
+    CPF: "um CPF",
     EMAIL: "um e-mail"
   };
 
