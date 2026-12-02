@@ -180,6 +180,7 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
   const rows = [];
   let passed = 0;
   let total = 0;
+  let expectedCumulative = 0; // running sum of entry.cost_usd, for cost checks
 
   // Standalone check: exactly the six expected preset keys exist.
   total++;
@@ -230,12 +231,20 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
     const charsOk =
       entry.chars_before === c.input.length &&
       entry.chars_after === gate.sanitized.length;
-    // While PRICE is unconfigured, costs must be null — never invented.
+    // Pricing is configured from Meta's published rate card (standard
+    // tier): every call's cost must be a small positive number, and the
+    // cumulative field must equal the running sum of per-call costs.
+    expectedCumulative =
+      Math.round((expectedCumulative + entry.cost_usd) * 1e8) / 1e8;
     const costOk =
-      entry.cost_usd === null &&
-      entry.cumulative_cost_usd === null &&
-      Ember.price.inputPer1M === null &&
-      Ember.price.outputPer1M === null;
+      Ember.price.inputPer1M === 0.10 &&
+      Ember.price.outputPer1M === 0.50 &&
+      typeof entry.cost_usd === "number" &&
+      entry.cost_usd > 0 &&
+      entry.cost_usd < 0.001 &&
+      entry.cost_usd ===
+        Ember.computeCost(entry.prompt_tokens, entry.completion_tokens) &&
+      Math.abs(entry.cumulative_cost_usd - expectedCumulative) < 1e-9;
     const ok = typesOk && verdictOk && leakFree && fieldsOk && promptOk && charsOk && costOk;
     if (ok) passed++;
 
@@ -268,8 +277,10 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
     "(`timestamp, model, sanitized_prompt, chars_before, chars_after, prompt_tokens, " +
     "completion_tokens, total_tokens, cost_usd, cumulative_cost_usd, verdict, simulated`), " +
     "`sanitized_prompt` equal to the gate's residue with no secret value inside, " +
-    "char counts matching the input/output lines, and `cost_usd` / `cumulative_cost_usd` " +
-    "null while pricing is unconfigured.");
+    "char counts matching the input/output lines, and real `cost_usd` / " +
+    "`cumulative_cost_usd` values computed from the configured Meta rate card " +
+    "(US$0.10 input / US$0.50 output per 1M tokens, standard tier): each call's " +
+    "cost must be > 0 and < US$0.001, and the cumulative must sum correctly.");
   lines.push("");
   for (const r of rows) {
     lines.push("## " + (r.ok ? "✅" : "❌") + " " + r.c.name);
@@ -285,7 +296,8 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
       ", trace fields present " + (r.checks.fieldsOk ? "ok" : "MISSING") +
       ", sanitized_prompt secret-free " + (r.checks.promptOk ? "ok" : "FAIL") +
       ", char counts " + (r.checks.charsOk ? "ok" : "MISMATCH") +
-      ", cost fields null " + (r.checks.costOk ? "ok" : "FAIL"));
+      ", costs real + cumulative " + (r.checks.costOk ? "ok" : "FAIL") +
+      " (this call US$" + r.entry.cost_usd + ")");
     lines.push("");
   }
   lines.push("## Trace ledger produced by this run (all simulated)");
@@ -297,8 +309,11 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
   const t = Trace.totals();
   lines.push("Totals: " + t.calls + " calls, " + t.total + " tokens " +
     "(prompt " + t.prompt + " + completion " + t.completion + "), all marked simulated.");
-  lines.push("Costs: `cost_usd` and `cumulative_cost_usd` are null on every line — " +
-    "pricing is unconfigured (ember.js `PRICE`), and the ledger never invents a cost.");
+  lines.push("Costs: every line carries a real `cost_usd` / `cumulative_cost_usd` " +
+    "computed from Meta's published Muse Ember rate card (ember.js `PRICE`: " +
+    "US$0.10 input / US$0.50 output per 1M tokens, standard tier). Token counts " +
+    "here are simulation estimates, so these costs are the exact prices of the " +
+    "estimated counts. Total for this run: US$" + t.cost + ".");
 
   fs.writeFileSync(path.join(__dirname, "..", "TESTS.md"), lines.join("\n") + "\n");
   console.log("\n" + passed + "/" + total + " passed — TESTS.md written.");

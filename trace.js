@@ -11,8 +11,8 @@
  * chars_before / chars_after are the line lengths before and after the gate.
  *
  * The ledger is the project's cost proof: token counts per call, exportable
- * as trace.jsonl. cost_usd / cumulative_cost_usd are null until real pricing
- * is configured in ember.js (PRICE) — the ledger never invents a cost.
+ * as trace.jsonl. cost_usd / cumulative_cost_usd are computed from the
+ * verified Meta rate card configured in ember.js (PRICE).
  * Simulated entries are ALWAYS marked "simulated": true — simulated numbers
  * are estimates for the local demo and are never presented as real API usage.
  * Final-submission rule: the submitted trace.jsonl must contain NO
@@ -40,7 +40,7 @@
     }
     var entry = {
       timestamp: new Date().toISOString(),
-      model: fields.model || "muse-ember",
+      model: fields.model || "muse-ember-1.0",
       sanitized_prompt: fields.sanitizedPrompt || "",
       chars_before: fields.charsBefore | 0,
       chars_after: fields.charsAfter | 0,

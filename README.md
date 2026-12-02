@@ -58,8 +58,24 @@ and the model only ever sees what is already safe.**
    - `chars_before` / `chars_after` record the line length before and
      after the gate: the size reduction is auditable per call.
    - `cost_usd` / `cumulative_cost_usd` are computed from the `PRICE`
-     config in `ember.js` once real per-token pricing is filled in. Until
-     then they stay `null` — the ledger never invents a price or a cost.
+     config in `ember.js`, which carries Meta's published Muse Ember
+     rates (see the next section) — real numbers on every entry.
+
+## Model, endpoint, pricing
+
+Verified against Meta's published Meta Model API rate card (2026-12-02):
+
+- **Model:** `muse-ember-1.0`
+- **Endpoint:** `https://api.meta.ai/v1/chat/completions`
+  (OpenAI-compatible; base URL `https://api.meta.ai/v1`)
+- **Auth:** Bearer token. The API key is supplied at runtime only —
+  never hard-coded, never committed to this repo.
+- **Pricing (standard tier):** US$0.10 per 1M input tokens, US$0.50 per
+  1M output tokens, for prompts up to 200K input tokens. This project's
+  prompts are a few hundred tokens, so the standard tier always applies
+  here. (Long-context tier, prompts above 200K input tokens: US$0.30
+  input / US$1.50 output per 1M.)
+- A typical call (~124 tokens) costs ≈ US$0.00002 at these rates.
 
 ## Running the demo
 
@@ -80,10 +96,11 @@ marked `"simulated": true` and are never presented as real API usage.
 
 1. Open `ember.js` and set `EMBER_CONFIG.enabled = true`.
 2. Set `EMBER_CONFIG.apiKey` at runtime (local use only — **never commit a
-   key**), and confirm `EMBER_CONFIG.endpoint` matches the Meta Model API.
-3. Fill in `PRICE.inputPer1M` / `PRICE.outputPer1M` in `ember.js` from the
-   official Meta Model API pricing, so the ledger's `cost_usd` fields become
-   real numbers instead of `null`.
+   key**). It is sent as a Bearer token; `EMBER_CONFIG.endpoint` and
+   `EMBER_CONFIG.model` already carry the verified values above.
+3. `PRICE.inputPer1M` / `PRICE.outputPer1M` in `ember.js` are already
+   filled from Meta's published rate card (standard tier), so the
+   ledger's `cost_usd` fields are real numbers from the first call.
 4. From that point, `Ember.judge()` sends the sanitized residue, parses the
    verdict, and records the **real** `usage` token counts returned by the
    API into the same trace ledger (`"simulated": false`).
@@ -96,9 +113,8 @@ marked `"simulated": true` and are never presented as real API usage.
   measured estimates from the test run), so even thousands of demo calls
   stay in the cents range, far under the $10 cap.
 - The trace ledger is the audit trail: anyone can sum `total_tokens` across
-  `trace.jsonl` and verify the spend claim themselves. Once pricing is
-  configured, the last line's `cumulative_cost_usd` states the project's
-  total spend directly.
+  `trace.jsonl` and verify the spend claim themselves. The last line's
+  `cumulative_cost_usd` states the project's total spend directly.
 
 ## Final submission rule for the trace
 
@@ -123,9 +139,11 @@ an unlabeled short order code that must NOT be flagged), plus the six page
 presets as full cases (clean, AWS key, email + SSN, hidden prompt
 injection, password, labeled passport). Every case checks the
 leak-free invariant, the full trace-field set, a secret-free
-`sanitized_prompt`, matching char counts, and `null` cost fields while
-pricing is unconfigured. The suite regenerates `TESTS.md` with inputs,
-sanitized outputs, findings, verdicts, and the trace produced.
+`sanitized_prompt`, matching char counts, and real cost fields: each
+call's `cost_usd` must be > 0 and < US$0.001 at the configured rates,
+and `cumulative_cost_usd` must sum correctly. The suite regenerates
+`TESTS.md` with inputs, sanitized outputs, findings, verdicts, and
+the trace produced.
 
 ## Layout
 

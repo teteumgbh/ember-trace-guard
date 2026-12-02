@@ -7,8 +7,10 @@
  * To enable the real call:
  *   1. Set EMBER_CONFIG.enabled = true.
  *   2. Put your Meta Model API key in EMBER_CONFIG.apiKey at runtime
- *      (local only — never commit a key to this repo).
- *   3. Confirm EMBER_CONFIG.endpoint matches your Meta Model API endpoint.
+ *      (local only — never commit a key to this repo). Auth is a Bearer
+ *      token: the key is supplied at runtime only, never hard-coded.
+ *   3. EMBER_CONFIG.endpoint / model below are the verified Meta Model
+ *      API values (see README "Model, endpoint, pricing").
  *
  * While disabled, judge() runs the built-in SIMULATION: a local stand-in
  * verdict so the demo works end-to-end with zero spend. Simulation results
@@ -20,21 +22,25 @@
   var EMBER_CONFIG = {
     enabled: false, // <-- flip to true only with a real key + verified budget
     apiKey: "", // runtime only; never hard-code or commit a key
-    endpoint: "https://api.meta.ai/v1/chat/completions", // confirm in Meta docs
-    model: "muse-ember",
+    // Meta Model API, OpenAI-compatible; base URL https://api.meta.ai/v1
+    endpoint: "https://api.meta.ai/v1/chat/completions",
+    model: "muse-ember-1.0",
     maxCompletionTokens: 24 // verdict + short reason, by design
   };
 
   // Per-token pricing for the trace ledger's cost fields, in US$ per
-  // 1M tokens. Both values are null on purpose: until they are filled,
-  // cost_usd / cumulative_cost_usd stay null in every trace entry — the
-  // ledger never invents a price or a cost.
+  // 1M tokens, from Meta's published Muse Ember rate card (verified
+  // 2026-12-02). Standard tier, for prompts up to 200K input tokens —
+  // this project's prompts are a few hundred tokens, so the standard
+  // tier always applies here. (Long-context tier, prompts above 200K
+  // input tokens: $0.30 input / $1.50 output per 1M.)
   var PRICE = {
-    inputPer1M: null, // fill from official Meta Model API pricing before real runs
-    outputPer1M: null // fill from official Meta Model API pricing before real runs
+    inputPer1M: 0.10,
+    outputPer1M: 0.50
   };
 
-  // US$ cost of one call, or null while pricing is unconfigured.
+  // US$ cost of one call at the configured rates (null only if pricing
+  // is ever cleared back to null).
   function computeCost(promptTokens, completionTokens) {
     if (PRICE.inputPer1M === null || PRICE.outputPer1M === null) return null;
     var cost =
@@ -116,9 +122,9 @@
 
   // --- unified judge ---------------------------------------------------------
   // Returns a Promise of { verdict, reason, promptTokens, completionTokens,
-  // costUsd, simulated, prompt, sanitizedPrompt }. costUsd is null while
-  // PRICE is unconfigured. Exactly one trace entry should be recorded per
-  // call (app.js does that via Trace.record).
+  // costUsd, simulated, prompt, sanitizedPrompt }. costUsd is computed from
+  // the PRICE rate card above. Exactly one trace entry should be recorded
+  // per call (app.js does that via Trace.record).
   function judge(gateResult) {
     if (!EMBER_CONFIG.enabled) {
       var sim = simulateVerdict(gateResult);
