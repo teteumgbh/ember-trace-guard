@@ -19,14 +19,28 @@ and the model only ever sees what is already safe.**
 ## How it works
 
 1. **Local gate (`gate.js`)** — pure string analysis, no network, no model.
-   Detectors cover: AWS access keys (`AKIA…`/`ASIA…`), private-key headers,
-   Bearer tokens, credential assignments (`api_key=`, `password:`, `token=`,
-   `secret=`…), payment card numbers (Luhn-checked, so random IDs and
-   timestamps are not false-flagged), US Social Security numbers (000-00-0000) and Brazilian CPF numbers in the canonical
-   `000.000.000-00` format, email addresses, and prompt-injection phrases
-   (`ignore all previous instructions`…), which are neutralized rather than
-   merely flagged. Each hit is replaced in place with a typed placeholder
-   (`[REDACTED:AWS_KEY]`), keeping the line readable.
+   National-document detection is **country-agnostic by design**, in two
+   layers:
+   - **Layer 1 — labeled fields (global by nature).** A `key=value` or
+     `"key": "value"` pair whose key names a document — `ssn`, `cpf`,
+     `passport`, `national_id`, `tax_id`, `rg`, `ine`, `dni`, `curp`,
+     including snake/kebab variants like `national-id` — has its *value*
+     redacted whatever its format. Many national documents have no fixed
+     shape at all (a passport number is just a short code), so the label
+     is the signal — and labels work for every country at once.
+   - **Layer 2 — loose formats (a lean, high-precision set).** Bare values
+     with a recognizable, verifiable shape: US Social Security numbers
+     (`000-00-0000`), Brazilian CPF numbers (`000.000.000-00`), IBANs
+     (flagged only when the Mod-97 checksum passes), and payment card
+     numbers (Luhn-checked, so random IDs and timestamps are not
+     false-flagged).
+   - **Credentials and tokens.** AWS access keys (`AKIA…`/`ASIA…`),
+     private-key headers, Bearer tokens, bare JSON Web Tokens (`eyJ…`),
+     credential assignments (`api_key=`, `password:`, `token=`, `secret=`…),
+     email addresses, and prompt-injection phrases embedded in log text,
+     which are neutralized rather than merely flagged. Each hit is replaced
+     in place with a typed placeholder (`[REDACTED:AWS_KEY]`,
+     `[REDACTED:PASSPORT]`), keeping the line readable.
 2. **Findings without values** — the gate reports finding *types and counts*
    only. A secret's value is never copied into findings, the trace, or any
    log output. The test suite asserts this invariant on every case.
@@ -49,11 +63,12 @@ and the model only ever sees what is already safe.**
 
 ## Running the demo
 
-Open `index.html` in a browser — no build step, no server needed. Five
+Open `index.html` in a browser — no build step, no server needed. Six
 one-click preset buttons are built in: a clean line, a line leaking an AWS
 key, a PII line with an email address and an SSN, a prompt-injection
-attempt hidden inside a log line, and a password assignment line. All
-preset values are obviously fake.
+attempt hidden inside a log line, a password assignment line, and an
+airline check-in line carrying a labeled passport number. All preset
+values are obviously fake.
 
 **The Ember call ships disabled.** With no key configured, the page runs a
 clearly labeled **simulation**: a local stand-in verdict (REDACT when the
@@ -99,11 +114,14 @@ unchanged: simulation stays available locally, it just never ships.
 node tests/run-tests.js
 ```
 
-Runs the exact gate/verdict modules the page loads against nine cases
+Runs the exact gate/verdict modules the page loads against eighteen cases
 (clean, AWS key, injection + email, password, API key, Bearer token, card
 number, private-key header, and a Luhn-invalid digit string that must NOT
-be flagged), plus the five page presets as full cases (clean, AWS key,
-email + SSN, hidden prompt injection, password). Every case checks the
+be flagged; labeled passport, DNI, INE and `national-id` values caught by
+Layer 1; a bare JWT; IBANs with valid and invalid Mod-97 checksums; and
+an unlabeled short order code that must NOT be flagged), plus the six page
+presets as full cases (clean, AWS key, email + SSN, hidden prompt
+injection, password, labeled passport). Every case checks the
 leak-free invariant, the full trace-field set, a secret-free
 `sanitized_prompt`, matching char counts, and `null` cost fields while
 pricing is unconfigured. The suite regenerates `TESTS.md` with inputs,

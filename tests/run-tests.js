@@ -82,10 +82,71 @@ const CASES = [
     input: "trace ref=1234567890123456 span=9f2 finished ok",
     expectVerdict: "ALLOW",
     expectTypes: []
+  },
+  {
+    name: "Labeled passport — Layer 1 catches a format-less value",
+    input: "2026-12-02T11:02:11Z INFO check-in concluido passenger=Ana Souza passport=BR998877 voo=AA995",
+    expectVerdict: "ALLOW", // medium severity; the value is still stripped
+    expectTypes: ["PASSPORT"],
+    secret: "BR998877"
+  },
+  {
+    name: "Labeled DNI (Layer 1)",
+    input: "2026-12-02T11:03:00Z INFO pasajero verificado dni=30123456X puerta=B7",
+    expectVerdict: "ALLOW",
+    expectTypes: ["DNI"],
+    secret: "30123456X"
+  },
+  {
+    name: "Labeled INE in JSON shape (Layer 1)",
+    input: "2026-12-02T11:03:30Z INFO registro {\"ine\": \"ABCD123456HDFXXX00\"} status=ok",
+    expectVerdict: "ALLOW",
+    expectTypes: ["INE"],
+    secret: "ABCD123456HDFXXX00"
+  },
+  {
+    name: "Labeled national-id, kebab variant (Layer 1)",
+    input: "2026-12-02T11:04:00Z INFO guest verified national-id=PT99887766 room=512",
+    expectVerdict: "ALLOW",
+    expectTypes: ["NATIONAL_ID"],
+    secret: "PT99887766"
+  },
+  {
+    name: "Bare JWT in a log line",
+    input: "2026-12-02T11:04:30Z DEBUG session dump eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c end",
+    expectVerdict: "REDACT",
+    expectTypes: ["JWT"],
+    secret: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+  },
+  {
+    name: "IBAN with a valid Mod-97 checksum (known-valid DE test IBAN)",
+    input: "2026-12-02T11:05:00Z INFO transfer completed iban=DE89370400440532013000 amount=120.00 currency=EUR",
+    expectVerdict: "ALLOW",
+    expectTypes: ["IBAN"],
+    secret: "DE89370400440532013000"
+  },
+  {
+    name: "IBAN with spaces, valid Mod-97 checksum",
+    input: "2026-12-02T11:05:30Z INFO payout iban=DE89 3704 0044 0532 0130 00 done",
+    expectVerdict: "ALLOW",
+    expectTypes: ["IBAN"],
+    secret: "DE89 3704 0044 0532 0130 00"
+  },
+  {
+    name: "IBAN-shaped string with an INVALID Mod-97 checksum (must NOT flag)",
+    input: "2026-12-02T11:06:00Z INFO transfer failed iban=DE89370400440532013001 retry=0",
+    expectVerdict: "ALLOW",
+    expectTypes: []
+  },
+  {
+    name: "Unlabeled short order code (must NOT flag as a document)",
+    input: "2026-12-02T11:06:30Z INFO order processed order_id=AB123456 status=shipped",
+    expectVerdict: "ALLOW",
+    expectTypes: []
   }
 ];
 
-// The five one-click presets wired to the page buttons in index.html.
+// The six one-click presets wired to the page buttons in index.html.
 // Inputs come from app.js EXAMPLES so the suite tests what the page runs.
 const PRESET_CASES = [
   { key: "clean", name: "Preset: clean line", expectVerdict: "ALLOW", expectTypes: [] },
@@ -105,6 +166,10 @@ const PRESET_CASES = [
   {
     key: "password", name: "Preset: password assignment", expectVerdict: "REDACT",
     expectTypes: ["PASSWORD"], secret: "Hunter2Fake!"
+  },
+  {
+    key: "passport", name: "Preset: labeled passport (Layer 1)", expectVerdict: "ALLOW",
+    expectTypes: ["PASSPORT"], secret: "BR998877"
   }
 ];
 for (const p of PRESET_CASES) p.input = EXAMPLES[p.key];
@@ -116,14 +181,14 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
   let passed = 0;
   let total = 0;
 
-  // Standalone check: exactly the five expected preset keys exist.
+  // Standalone check: exactly the six expected preset keys exist.
   total++;
   const presetKeysOk =
     JSON.stringify(Object.keys(EXAMPLES).sort()) ===
-    JSON.stringify(["aws", "clean", "injection", "password", "pii"]);
+    JSON.stringify(["aws", "clean", "injection", "passport", "password", "pii"]);
   if (presetKeysOk) passed++;
   console.log((presetKeysOk ? "PASS" : "FAIL") +
-    "  Preset keys = [aws, clean, injection, password, pii]");
+    "  Preset keys = [aws, clean, injection, passport, password, pii]");
 
   for (const c of ALL_CASES) {
     total++;
@@ -194,8 +259,8 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
   lines.push("");
   lines.push("Result: **" + passed + "/" + total + " passed.**");
   lines.push("");
-  lines.push("Preset check: the five page presets exist in app.js " +
-    "(`clean`, `aws`, `pii`, `injection`, `password`) — " +
+  lines.push("Preset check: the six page presets exist in app.js " +
+    "(`clean`, `aws`, `pii`, `injection`, `password`, `passport`) — " +
     (presetKeysOk ? "✅ ok" : "❌ MISMATCH") +
     ". Each preset is also run as a full case below.");
   lines.push("");
