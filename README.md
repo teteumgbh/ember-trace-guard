@@ -22,7 +22,7 @@ and the model only ever sees what is already safe.**
    Detectors cover: AWS access keys (`AKIA…`/`ASIA…`), private-key headers,
    Bearer tokens, credential assignments (`api_key=`, `password:`, `token=`,
    `secret=`…), payment card numbers (Luhn-checked, so random IDs and
-   timestamps are not false-flagged), Brazilian CPF numbers in the canonical
+   timestamps are not false-flagged), US Social Security numbers (000-00-0000) and Brazilian CPF numbers in the canonical
    `000.000.000-00` format, email addresses, and prompt-injection phrases
    (`ignore all previous instructions`…), which are neutralized rather than
    merely flagged. Each hit is replaced in place with a typed placeholder
@@ -51,7 +51,7 @@ and the model only ever sees what is already safe.**
 
 Open `index.html` in a browser — no build step, no server needed. Five
 one-click preset buttons are built in: a clean line, a line leaking an AWS
-key, a PII line with an email address and a CPF number, a prompt-injection
+key, a PII line with an email address and an SSN, a prompt-injection
 attempt hidden inside a log line, and a password assignment line. All
 preset values are obviously fake.
 
@@ -103,7 +103,7 @@ Runs the exact gate/verdict modules the page loads against nine cases
 (clean, AWS key, injection + email, password, API key, Bearer token, card
 number, private-key header, and a Luhn-invalid digit string that must NOT
 be flagged), plus the five page presets as full cases (clean, AWS key,
-email + CPF, hidden prompt injection, password). Every case checks the
+email + SSN, hidden prompt injection, password). Every case checks the
 leak-free invariant, the full trace-field set, a secret-free
 `sanitized_prompt`, matching char counts, and `null` cost fields while
 pricing is unconfigured. The suite regenerates `TESTS.md` with inputs,

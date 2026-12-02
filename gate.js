@@ -112,6 +112,19 @@
       }
     },
     {
+      // US Social Security number in its canonical shape: 000-00-0000.
+      type: "SSN",
+      severity: "medium",
+      label: "um SSN",
+      find: function (line) {
+        var spans = [];
+        var re = /\b\d{3}-\d{2}-\d{4}\b/g;
+        var m;
+        while ((m = re.exec(line)) !== null) spans.push([m.index, m.index + m[0].length]);
+        return spans;
+      }
+    },
+    {
       type: "CREDIT_CARD",
       severity: "high",
       label: "um número de cartão",
@@ -174,6 +187,7 @@
     CREDIT_CARD: "high",
     PROMPT_INJECTION: "medium",
     CPF: "medium",
+    SSN: "medium",
     EMAIL: "low"
   };
 
@@ -188,6 +202,7 @@
     CREDIT_CARD: "um número de cartão",
     PROMPT_INJECTION: "uma tentativa de injeção de instrução",
     CPF: "um CPF",
+    SSN: "um SSN",
     EMAIL: "um e-mail"
   };
 

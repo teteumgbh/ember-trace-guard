@@ -94,8 +94,8 @@ const PRESET_CASES = [
     expectTypes: ["AWS_KEY"], secret: "AKIAIOSFODNN7EXAMPLE"
   },
   {
-    key: "pii", name: "Preset: PII (email + CPF)", expectVerdict: "ALLOW",
-    expectTypes: ["CPF", "EMAIL"], secret: "123.456.789-09",
+    key: "pii", name: "Preset: PII (email + SSN)", expectVerdict: "ALLOW",
+    expectTypes: ["EMAIL", "SSN"], secret: "123-45-6789",
     secret2: "maria.silva@example.com"
   },
   {
