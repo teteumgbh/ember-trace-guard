@@ -4,13 +4,16 @@
  * FULLY WIRED BUT DISABLED BY DEFAULT. The only thing ever sent to the model
  * is the SANITIZED residue produced by gate.js — never the raw log line.
  *
- * To enable the real call:
- *   1. Set EMBER_CONFIG.enabled = true.
- *   2. Put your Meta Model API key in EMBER_CONFIG.apiKey at runtime
- *      (local only — never commit a key to this repo). Auth is a Bearer
- *      token: the key is supplied at runtime only, never hard-coded.
- *   3. EMBER_CONFIG.endpoint / model below are the verified Meta Model
- *      API values (see README "Model, endpoint, pricing").
+ * To enable the real call (BYOK — bring your own key):
+ *   Paste your Meta Model API key into the page's key field and press
+ *   "Ativar Ember real" (app.js calls Ember.activate). The key lives ONLY
+ *   in this module's in-memory config: it is never written to storage,
+ *   never recorded in the trace, never logged, and leaves the device only
+ *   as the Authorization header of the call to api.meta.ai. Reloading the
+ *   page forgets it. Auth is a Bearer token: the key is supplied at
+ *   runtime only, never hard-coded, never committed to this repo.
+ *   EMBER_CONFIG.endpoint / model below are the verified Meta Model
+ *   API values (see README "Model, endpoint, pricing").
  *
  * While disabled, judge() runs the built-in SIMULATION: a local stand-in
  * verdict so the demo works end-to-end with zero spend. Simulation results
@@ -146,12 +149,33 @@
     return callEmber(gateResult.sanitized);
   }
 
+  // --- BYOK activation -----------------------------------------------------
+  // Holds the user's key in memory only. Returns true when a non-empty key
+  // was accepted. The key is stored nowhere else: no localStorage, no
+  // trace entry, no console output — judge()/callEmber() read it from here
+  // at call time and send it solely as the Authorization header.
+  function activate(apiKey) {
+    var key = String(apiKey || "").trim();
+    if (!key) return false;
+    EMBER_CONFIG.apiKey = key;
+    EMBER_CONFIG.enabled = true;
+    return true;
+  }
+
+  // Forget the key and return to simulation mode.
+  function deactivate() {
+    EMBER_CONFIG.apiKey = "";
+    EMBER_CONFIG.enabled = false;
+  }
+
   var api = {
     config: EMBER_CONFIG,
     price: PRICE,
     computeCost: computeCost,
     buildPrompt: buildPrompt,
-    judge: judge
+    judge: judge,
+    activate: activate,
+    deactivate: deactivate
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.Ember = api;

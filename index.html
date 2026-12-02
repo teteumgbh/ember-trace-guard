@@ -15,6 +15,10 @@
   .mode { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .04em;
           padding: 3px 10px; border-radius: 999px; background: #4a3800; color: #ffd75e;
           border: 1px solid #8a6d00; vertical-align: middle; margin-left: 8px; }
+  .mode.real { background: #12351f; color: #7ee2a0; border-color: #2e7d46; }
+  input[type="password"] { width: 100%; padding: 10px; border-radius: 8px;
+          border: 1px solid #3a3f4a; background: #14161a; color: #e8eaf0;
+          font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; }
   textarea { width: 100%; min-height: 84px; padding: 10px; border-radius: 8px;
              border: 1px solid #3a3f4a; background: #1c1f26; color: #e8eaf0;
              font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; }
@@ -44,6 +48,20 @@
   <p class="sub">Firewall de log: cole uma linha de log de agente. Um portão local e
   determinístico tira segredos e dados pessoais <em>antes</em> de qualquer chamada —
   só o resíduo limpo iria para o Muse Ember dar o veredito final.</p>
+
+  <div class="card">
+    <h2>Sua chave da Meta Model API (opcional — para chamadas reais ao Ember)</h2>
+    <input type="password" id="apiKeyInput" autocomplete="off" spellcheck="false"
+           placeholder="Cole aqui a sua chave da Meta Model API">
+    <p class="muted">A chave fica só neste aparelho — nunca é salva no servidor nem
+    no repositório. Ela fica apenas na memória desta página e sai daqui somente
+    como cabeçalho de autorização da chamada ao Ember; ao recarregar a página,
+    ela é esquecida. Sem chave, o app continua no modo simulação.</p>
+    <div class="row">
+      <button class="primary" id="activateBtn">Ativar Ember real</button>
+    </div>
+    <p class="muted" id="keyStatus">Modo simulação ativo — nenhuma chamada de rede será feita.</p>
+  </div>
 
   <textarea id="logInput" placeholder="Cole aqui uma linha de log..."></textarea>
 

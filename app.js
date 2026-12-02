@@ -28,13 +28,36 @@
   var $ = function (id) { return document.getElementById(id); };
   var input = $("logInput"), banner = $("banner");
 
-  if (Ember.config.enabled) {
+  // Mode badge: amber simulation vs. green real — text and styling both switch.
+  function updateBadge() {
     var badge = $("modeBadge");
-    badge.textContent = "EMBER ATIVO";
-    badge.style.background = "#12351f";
-    badge.style.color = "#7ee2a0";
-    badge.style.borderColor = "#2e7d46";
+    if (Ember.config.enabled) {
+      badge.textContent = "MODO REAL — Muse Ember";
+      badge.classList.add("real");
+    } else {
+      badge.textContent = "MODO SIMULAÇÃO — Ember desligado";
+      badge.classList.remove("real");
+    }
   }
+  updateBadge();
+
+  // BYOK activation: the key goes into Ember's in-memory config only.
+  // It is never written to storage, the trace, or the console — and the
+  // input field is cleared as soon as the key is taken in.
+  $("activateBtn").addEventListener("click", function () {
+    var keyInput = $("apiKeyInput");
+    if (Ember.activate(keyInput.value)) {
+      keyInput.value = "";
+      $("keyStatus").textContent =
+        "Ember real ativado — os vereditos agora vêm do Muse Ember, usando a " +
+        "sua chave (que continua só neste aparelho).";
+    } else {
+      $("keyStatus").textContent =
+        "Cole a sua chave no campo acima antes de ativar. Sem chave, o app " +
+        "continua no modo simulação.";
+    }
+    updateBadge();
+  });
 
   document.querySelectorAll("[data-example]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -108,6 +131,15 @@
         (res.simulated ? "\n(simulação local — o Ember real está desligado)" : "");
       renderTrace();
       return entry;
+    }).catch(function (err) {
+      // Real-call failure: say so plainly and record NOTHING in the trace —
+      // a failed call must never produce an entry claiming a verdict.
+      var msg = err && err.message ? err.message : String(err);
+      banner.className = "banner block";
+      banner.textContent =
+        "A chamada ao Muse Ember falhou: " + msg +
+        ". Nada foi registrado no trace por esta tentativa.";
+      $("verdictOut").textContent = "Erro na chamada ao Ember: " + msg;
     });
   }
 

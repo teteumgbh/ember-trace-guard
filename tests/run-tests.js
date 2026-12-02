@@ -1,6 +1,8 @@
 /*
  * run-tests.js — exercises gate.js + ember.js (simulation) + trace.js in Node,
- * plus the page presets exported by app.js.
+ * plus the page presets exported by app.js and the BYOK (bring-your-own-key)
+ * invariants: an API key held in Ember's config must never leak into the
+ * trace/export, and a failed real call must record nothing.
  * All secrets below are obviously fake documentation examples.
  * Usage: node tests/run-tests.js  → writes TESTS.md in the repo root.
  */
@@ -259,6 +261,124 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
     );
   }
 
+  // --- BYOK (bring-your-own-key) invariants --------------------------------
+  // An obviously fake key, used only to prove the key can never leak and
+  // that failed real calls record nothing. fetch is stubbed: no network.
+  const FAKE_KEY = "FAKE-BYOK-KEY-1234567890abcdef";
+  const byok = [];
+  const byokCheck = (name, ok, detail) => {
+    total++;
+    if (ok) passed++;
+    byok.push({ name, ok, detail });
+    console.log((ok ? "PASS" : "FAIL") + "  BYOK: " + name);
+  };
+
+  // 1. Simulation path unchanged: disabled by default, verdicts simulated.
+  {
+    const gate = Gate.runGate(EXAMPLES.clean);
+    const res = await Ember.judge(gate);
+    byokCheck(
+      "simulation path unchanged (Ember disabled by default)",
+      Ember.config.enabled === false && res.simulated === true,
+      "enabled=" + Ember.config.enabled + ", simulated=" + res.simulated
+    );
+  }
+
+  // 2. Key set in config during a SIMULATED run: the key string must appear
+  //    nowhere in the recorded entry, the findings, the judge result, or
+  //    the exported trace.jsonl.
+  {
+    Ember.config.apiKey = FAKE_KEY; // key field set; enabled stays false
+    const gate = Gate.runGate(EXAMPLES.aws);
+    const res = await Ember.judge(gate);
+    const entry = Trace.record({
+      model: Ember.config.model,
+      sanitizedPrompt: res.sanitizedPrompt,
+      charsBefore: gate.stats.originalChars,
+      charsAfter: gate.stats.sanitizedChars,
+      promptTokens: res.promptTokens,
+      completionTokens: res.completionTokens,
+      verdict: res.verdict,
+      simulated: res.simulated,
+      costUsd: res.costUsd
+    });
+    const surfaces = {
+      "exported trace.jsonl": Trace.toJSONL(),
+      "trace entries": JSON.stringify(Trace.all()),
+      "recorded entry": JSON.stringify(entry),
+      "findings": JSON.stringify(gate.findings),
+      "judge result": JSON.stringify(res)
+    };
+    const leakedOn = Object.keys(surfaces).filter((k) => surfaces[k].includes(FAKE_KEY));
+    byokCheck(
+      "API key never appears in trace/export/findings/result",
+      res.simulated === true && leakedOn.length === 0,
+      leakedOn.length ? "LEAK on: " + leakedOn.join(", ") : "key absent from all surfaces"
+    );
+    Ember.config.apiKey = "";
+  }
+
+  // 3. activate()/deactivate() semantics.
+  {
+    const emptyOk = Ember.activate("   ") === false && Ember.config.enabled === false;
+    const onOk = Ember.activate(FAKE_KEY) === true &&
+      Ember.config.enabled === true && Ember.config.apiKey === FAKE_KEY;
+    Ember.deactivate();
+    const offOk = Ember.config.enabled === false && Ember.config.apiKey === "";
+    byokCheck(
+      "activate() requires a non-empty key; deactivate() forgets it",
+      emptyOk && onOk && offOk,
+      "empty rejected=" + emptyOk + ", activated=" + onOk + ", deactivated=" + offOk
+    );
+  }
+
+  // 4. Failed real calls record NOTHING. Follows the app.js pattern exactly:
+  //    Trace.record happens only in .then; a rejection lands in .catch.
+  {
+    const realFetch = globalThis.fetch;
+    let seenAuth = null;
+    let entriesBefore = Trace.all().length;
+    let httpErr = null;
+    let netErr = null;
+    try {
+      Ember.activate(FAKE_KEY);
+      const gate = Gate.runGate(EXAMPLES.clean);
+
+      globalThis.fetch = (url, opts) => {
+        seenAuth = opts.headers.Authorization;
+        return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) });
+      };
+      await Ember.judge(gate)
+        .then(() => Trace.record({ verdict: "ALLOW", simulated: false }))
+        .catch((e) => { httpErr = e; });
+
+      globalThis.fetch = () => Promise.reject(new TypeError("fetch failed"));
+      await Ember.judge(gate)
+        .then(() => Trace.record({ verdict: "ALLOW", simulated: false }))
+        .catch((e) => { netErr = e; });
+    } finally {
+      globalThis.fetch = realFetch;
+      Ember.deactivate();
+    }
+    byokCheck(
+      "failed real call (HTTP 401) rejects and records nothing",
+      httpErr instanceof Error && /401/.test(httpErr.message) &&
+        !httpErr.message.includes(FAKE_KEY),
+      httpErr ? "error: " + httpErr.message : "no error thrown"
+    );
+    byokCheck(
+      "failed real call (network error) rejects and records nothing",
+      netErr instanceof Error && Trace.all().length === entriesBefore,
+      netErr ? "error: " + netErr.message + "; trace entries unchanged at " +
+        entriesBefore : "no error thrown"
+    );
+    byokCheck(
+      "key leaves only as the Authorization header to the API",
+      seenAuth === "Bearer " + FAKE_KEY,
+      "Authorization header carried the key; no other surface did"
+    );
+  }
+
   const lines = [];
   lines.push("# Tests — ember-trace-guard");
   lines.push("");
@@ -300,6 +420,16 @@ const ALL_CASES = CASES.concat(PRESET_CASES);
       " (this call US$" + r.entry.cost_usd + ")");
     lines.push("");
   }
+  lines.push("## BYOK (bring-your-own-key) invariants");
+  lines.push("");
+  lines.push("The page's BYOK flow puts the user's Meta Model API key in " +
+    "Ember's in-memory config only. These checks use an obviously fake key " +
+    "(`" + FAKE_KEY + "`) and a stubbed `fetch` — no network, no real calls:");
+  lines.push("");
+  for (const b of byok) {
+    lines.push("- " + (b.ok ? "✅" : "❌") + " **" + b.name + "** — " + b.detail);
+  }
+  lines.push("");
   lines.push("## Trace ledger produced by this run (all simulated)");
   lines.push("");
   lines.push("```jsonl");

@@ -92,18 +92,38 @@ gate found any high-severity item, otherwise ALLOW) with token counts
 estimated at ~4 characters per token. Simulated trace entries are always
 marked `"simulated": true` and are never presented as real API usage.
 
-## Enabling the real Ember call
+## Enabling the real Ember call — BYOK (bring your own key)
 
-1. Open `ember.js` and set `EMBER_CONFIG.enabled = true`.
-2. Set `EMBER_CONFIG.apiKey` at runtime (local use only — **never commit a
-   key**). It is sent as a Bearer token; `EMBER_CONFIG.endpoint` and
-   `EMBER_CONFIG.model` already carry the verified values above.
-3. `PRICE.inputPer1M` / `PRICE.outputPer1M` in `ember.js` are already
-   filled from Meta's published rate card (standard tier), so the
-   ledger's `cost_usd` fields are real numbers from the first call.
-4. From that point, `Ember.judge()` sends the sanitized residue, parses the
-   verdict, and records the **real** `usage` token counts returned by the
-   API into the same trace ledger (`"simulated": false`).
+The page has a built-in key field, so anyone can run **real** Muse Ember
+calls from their own phone or browser, with their own Meta Model API key:
+
+1. Open `index.html` and paste your Meta Model API key into the
+   **"Sua chave da Meta Model API"** field at the top of the page.
+2. Press **"Ativar Ember real"**. The badge at the top switches from
+   *"MODO SIMULAÇÃO — Ember desligado"* to *"MODO REAL — Muse Ember"*,
+   and the status line confirms activation.
+3. Run the preset buttons (or paste your own log lines) as usual. Each
+   verdict now comes from the real API: `Ember.judge()` sends only the
+   sanitized residue, parses the verdict, and records the **real** `usage`
+   token counts returned by the API into the same trace ledger
+   (`"simulated": false`). `PRICE` in `ember.js` already carries Meta's
+   published rate card (standard tier), so `cost_usd` is a real number
+   from the first call.
+4. Press **"Exportar trace.jsonl"** to download the ledger as proof of
+   usage and spend.
+
+**Where the key lives — and where it never goes.** The key is held only in
+the page's in-memory config (`Ember.activate()` in `ember.js`). It is
+never written to `localStorage` or any other storage, never recorded in
+the trace or in any exported file, and never logged. The only place it
+leaves the device is as the `Authorization: Bearer …` header of the call
+to `api.meta.ai`. Reloading the page forgets the key completely; without
+a key the app stays in simulation mode, exactly as shipped.
+
+**Failed calls stay honest.** If a real call fails (network error or an
+HTTP error such as 401), the page shows the error plainly in the banner
+and verdict area and records **nothing** in the trace — a failed call
+never produces an entry claiming a verdict.
 
 ## Budget design: provably under $10
 
@@ -141,9 +161,16 @@ injection, password, labeled passport). Every case checks the
 leak-free invariant, the full trace-field set, a secret-free
 `sanitized_prompt`, matching char counts, and real cost fields: each
 call's `cost_usd` must be > 0 and < US$0.001 at the configured rates,
-and `cumulative_cost_usd` must sum correctly. The suite regenerates
-`TESTS.md` with inputs, sanitized outputs, findings, verdicts, and
-the trace produced.
+and `cumulative_cost_usd` must sum correctly. A dedicated BYOK section
+additionally asserts, with an obviously fake key and a stubbed `fetch`
+(no network): the simulation path is unchanged while no key is set; the
+key string appears nowhere in a recorded entry, the findings, the judge
+result, or the exported `trace.jsonl` after a run with the key field set;
+`activate()` rejects an empty key and `deactivate()` forgets it; a failed
+real call (HTTP 401 and network error) rejects and records nothing in the
+trace; and the key is sent only as the `Authorization` header. The suite
+regenerates `TESTS.md` with inputs, sanitized outputs, findings,
+verdicts, the BYOK results, and the trace produced.
 
 ## Layout
 
@@ -151,7 +178,7 @@ the trace produced.
 |---|---|
 | `index.html` | Single-page UI (plain-language verdict banner) |
 | `gate.js` | Deterministic local sanitization gate |
-| `ember.js` | Muse Ember call layer (disabled by default) + simulation |
+| `ember.js` | Muse Ember call layer (disabled by default) + simulation + BYOK activation |
 | `trace.js` | JSONL token trace ledger |
 | `app.js` | UI wiring |
 | `tests/run-tests.js` | Node test suite → `TESTS.md` |
