@@ -28,7 +28,7 @@
     // Meta Model API, OpenAI-compatible; base URL https://api.meta.ai/v1
     endpoint: "https://api.meta.ai/v1/chat/completions",
     model: "muse-ember-1.0",
-    maxCompletionTokens: 24 // verdict + short reason, by design
+    maxCompletionTokens: 300 // verdict + short reason, by design
   };
 
   // Per-token pricing for the trace ledger's cost fields, in US$ per
@@ -106,7 +106,15 @@
         return res.json();
       })
       .then(function (data) {
-        var text = data.choices[0].message.content.trim();
+        if (data && data.error) throw new Error("Ember API: " + (data.error.message || JSON.stringify(data.error)));
+        var msg = (data && data.choices && data.choices[0] && data.choices[0].message) || {};
+        var rawText = msg.content;
+        if (rawText == null) rawText = msg.reasoning_content;
+        if (rawText == null && data && data.choices && data.choices[0]) rawText = data.choices[0].text;
+        if (rawText == null && data) rawText = data.output_text;
+        if (Array.isArray(rawText)) rawText = rawText.map(function (p) { return (p && (p.text || p.content)) || ""; }).join("");
+        if (rawText == null || String(rawText).trim() === "") throw new Error("Resposta do Ember sem texto \u2014 formato bruto: " + JSON.stringify(data).slice(0, 300));
+        var text = String(rawText).trim();
         var verdict = /^REDACT/i.test(text) ? "REDACT" : "ALLOW";
         var reason = text.replace(/^(ALLOW|REDACT)\s*[-—:]?\s*/i, "");
         var usage = data.usage || {};
