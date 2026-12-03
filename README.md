@@ -182,3 +182,7 @@ verdicts, the BYOK results, and the trace produced.
 | `trace.js` | JSONL token trace ledger |
 | `app.js` | UI wiring |
 | `tests/run-tests.js` | Node test suite → `TESTS.md` |
+
+## Known technical finding (live-run telemetry, Dec 2, 2026)
+
+The labeled-passport preset is cut locally by the gate at zero cost ([REDACTED:PASSPORT]). In 3 live attempts, Muse Ember spent its entire completion budget on reasoning for that line and returned finish_reason "length" with content null — even with the completion cap raised from 24 to 1,200 tokens — so no Ember verdict was recorded for it, and none was fabricated: trace.jsonl contains only the 5 calls that completed. The client parser is hardened against null content and surfaces the raw response shape on such failures.
