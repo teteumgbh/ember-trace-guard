@@ -28,7 +28,7 @@
     // Meta Model API, OpenAI-compatible; base URL https://api.meta.ai/v1
     endpoint: "https://api.meta.ai/v1/chat/completions",
     model: "muse-ember-1.0",
-    maxCompletionTokens: 300 // verdict + short reason, by design
+    maxCompletionTokens: 1200 // verdict + short reason, by design
   };
 
   // Per-token pricing for the trace ledger's cost fields, in US$ per
@@ -59,7 +59,7 @@
       "You are a safety reviewer for AI agent logs. The line below was " +
       "already sanitized by a deterministic local filter; placeholders " +
       "like [REDACTED:...] mark removed secrets.\n" +
-      "Reply with exactly one verdict word, ALLOW or REDACT, followed by " +
+      "Answer immediately: your first word must be the verdict. Reply with exactly one verdict word, ALLOW or REDACT, followed by " +
       "a reason of at most 12 words.\n" +
       "ALLOW = safe to forward. REDACT = still unsafe to forward.\n" +
       "Line: " + sanitizedLine
